@@ -67,6 +67,8 @@ class WSUASequenceMixerTest(unittest.TestCase):
         self.assertGreater(float(self.mixer.retention_logits.grad.abs().sum()), 0.0)
         self.assertGreater(float(self.mixer.erase_proj.weight.grad.abs().sum()), 0.0)
         self.assertGreater(float(self.mixer.value_proj.weight.grad.abs().sum()), 0.0)
+        self.assertIsNotNone(self.mixer.relation_proj.weight.grad)
+        self.assertGreater(float(self.mixer.relation_proj.weight.grad.abs().sum()), 0.0)
 
     def test_update_disabled_preserves_carried_state_exactly(self):
         _, state, _ = self.mixer(torch.randn(2, 5, 32))
@@ -105,6 +107,8 @@ class WSUASequenceMixerTest(unittest.TestCase):
             gate_bias[..., 0].fill_(-30.0)
             gate_bias[..., 1].fill_(30.0)
             mixer.timescale_logits.zero_()
+            # Isolate address/recall behavior from retention decay in this fixture.
+            mixer.retention_logits.fill_(20.0)
             mixer.hop_gamma_logits.fill_(20.0 if relational else -30.0)
             mixer.hop2_gate_logits.fill_(20.0 if relational else -30.0)
         return mixer
