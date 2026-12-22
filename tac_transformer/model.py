@@ -3700,7 +3700,7 @@ class TACTransformerBlock(nn.Module):
             content_update = torch.zeros_like(hidden)
         if isinstance(self.state_mixer, WSUASequenceMixer):
             previous_synapses = (
-                previous_state.wsua_synapses
+                getattr(previous_state, "wsua_synapses", None)
                 if previous_state is not None
                 else None
             )
