@@ -96,6 +96,7 @@ FILES = [
     "scripts/tac_gradio_gui.py",
     "tac_transformer/__init__.py",
     "tac_transformer/model.py",
+    "tac_transformer/wsua.py",
     "tac_transformer/training.py",
     "tac_transformer/serving.py",
     "tac_transformer/presets.py",

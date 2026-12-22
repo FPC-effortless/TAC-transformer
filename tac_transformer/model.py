@@ -9,6 +9,8 @@ import torch
 from torch import Tensor, nn
 import torch.nn.functional as F
 
+from .wsua import WSUASequenceMixer
+
 
 AUTHORITY_MODE_NAMES = (
     "exact_memory",
@@ -94,6 +96,7 @@ class TACConfig:
     residual_stream_type: str = "single"
     sequence_mixer_type: str = "attention"
     state_mixer_kernel_size: int = 4
+    wsua_timescales: tuple[float, ...] = (13.35, 128.0, 2048.0, 32768.0)
     n_prediction_heads: int = 1
     multi_token_loss_weight: float = 0.0
     memory_separation_weight: float = 0.0
@@ -131,6 +134,7 @@ class IdentityState:
     content_mask: Optional[Tensor] = None
     content_cue_token_ids: Optional[Tensor] = None
     content_value_token_ids: Optional[Tensor] = None
+    wsua_synapses: Optional[Tensor] = None
 
 
 @dataclass
@@ -3383,6 +3387,7 @@ def _uses_state_mixer(config: TACConfig, layer_index: int) -> bool:
         "selective_state",
         "rwkv",
         "xlstm",
+        "wsua",
     }:
         return True
     if config.sequence_mixer_type == "alternating":
@@ -3399,6 +3404,8 @@ def _build_sequence_state_mixer(config: TACConfig) -> nn.Module:
         return RWKVTimeMixer(config)
     if config.sequence_mixer_type == "xlstm":
         return XLSTMStyleMixer(config)
+    if config.sequence_mixer_type == "wsua":
+        return WSUASequenceMixer(config)
     raise ValueError(f"unsupported state mixer type: {config.sequence_mixer_type}")
 
 
@@ -3411,6 +3418,7 @@ def _sequence_mixer_type_id(sequence_mixer_type: str) -> int:
         "selective_state": 5,
         "rwkv": 6,
         "xlstm": 7,
+        "wsua": 8,
     }[sequence_mixer_type]
 
 
@@ -3595,9 +3603,10 @@ class TACTransformerBlock(nn.Module):
             "selective_state",
             "rwkv",
             "xlstm",
+            "wsua",
         }:
             raise ValueError(
-                "sequence_mixer_type must be 'attention', 'state', 'hybrid', 'alternating', 'selective_state', 'rwkv', or 'xlstm'"
+                "sequence_mixer_type must be 'attention', 'state', 'hybrid', 'alternating', 'selective_state', 'rwkv', 'xlstm', or 'wsua'"
             )
         self.norm_attention = _build_norm(config)
         self.norm_mlp = _build_norm(config)
@@ -3689,7 +3698,32 @@ class TACTransformerBlock(nn.Module):
         else:
             attention = _empty_attention_output(normalized, self.config.n_heads)
             content_update = torch.zeros_like(hidden)
-        if self.state_mixer is not None:
+        if isinstance(self.state_mixer, WSUASequenceMixer):
+            previous_synapses = (
+                getattr(previous_state, "wsua_synapses", None)
+                if previous_state is not None
+                else None
+            )
+            wsua_update, wsua_synapses, wsua_metrics = self.state_mixer(
+                normalized,
+                previous_synapses=previous_synapses,
+                update_state=update_identity_state,
+            )
+            content_update = content_update + wsua_update
+            if self.config.detach_identity_state:
+                wsua_synapses = wsua_synapses.detach()
+            identity.state = replace(
+                identity.state,
+                wsua_synapses=wsua_synapses,
+            )
+            if collect_auxiliary and collect_metrics:
+                identity.metrics.update(
+                    {
+                        f"wsua_{name}": value.detach()
+                        for name, value in wsua_metrics.items()
+                    }
+                )
+        elif self.state_mixer is not None:
             content_update = content_update + self.state_mixer(normalized)
         program_bias = self.program_projection(identity.program_context)
         if program_bias.dim() == 2:

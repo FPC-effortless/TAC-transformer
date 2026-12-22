@@ -25,6 +25,7 @@ from .model import (
     XLSTMStyleMixer,
 )
 from .evaluation import benchmark_effectiveness, evaluate_state_interventions
+from .wsua import WSUASequenceMixer, WSUA_DEFAULT_HALF_LIVES
 from .presets import (
     BEST_TAC_ARCHITECTURE,
     BEST_TAC_CHUNKED_MEMORY_TRAINING,
@@ -286,6 +287,8 @@ __all__ = [
     "VanillaTransformerBlock",
     "VanillaTransformerLM",
     "XLSTMStyleMixer",
+    "WSUASequenceMixer",
+    "WSUA_DEFAULT_HALF_LIVES",
     "BEST_TAC_ARCHITECTURE",
     "BEST_TAC_CHUNKED_MEMORY_TRAINING",
     "RUN5_CAPABILITY_ARCHITECTURE",
