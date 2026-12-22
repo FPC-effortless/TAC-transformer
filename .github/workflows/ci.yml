@@ -57,6 +57,7 @@ jobs:
       - name: Core architecture smoke tests
         run: |
           python -m unittest tests_py.test_tac_transformer tests_py.test_tac_serving tests_py.test_facades
+          python -m unittest tests_py.test_wsua
 
       - name: TAC-SCM benchmark audit smoke tests
         run: |
