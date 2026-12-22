@@ -77,6 +77,68 @@ class WSUASequenceMixerTest(unittest.TestCase):
         )
         self.assertTrue(torch.equal(state, unchanged))
 
+    def _deterministic_memory_mixer(self, relational: bool):
+        config = TACConfig(
+            vocab_size=16,
+            d_model=8,
+            n_heads=1,
+            n_layers=1,
+            n_programs=2,
+            max_seq_len=8,
+            sequence_mixer_type="wsua",
+            dropout=0.0,
+        )
+        mixer = WSUASequenceMixer(config).eval()
+        with torch.no_grad():
+            mixer.query_write_proj.weight.zero_()
+            mixer.query_write_proj.weight[:4, :4].copy_(torch.eye(4))
+            mixer.value_proj.weight.zero_()
+            mixer.value_proj.weight[4:, 4:].copy_(torch.eye(4))
+            mixer.erase_proj.weight.copy_(mixer.query_write_proj.weight)
+            mixer.relation_proj.weight.zero_()
+            if relational:
+                # Retrieved value channel 4 becomes the second-hop key channel 1.
+                mixer.relation_proj.weight[1, 4] = 1.0
+            mixer.out_proj.weight.copy_(torch.eye(8))
+            mixer.gate_proj.weight.zero_()
+            gate_bias = mixer.gate_proj.bias.view(1, 4, 2)
+            gate_bias[..., 0].fill_(-30.0)
+            gate_bias[..., 1].fill_(30.0)
+            mixer.timescale_logits.zero_()
+            mixer.hop_gamma_logits.fill_(20.0 if relational else -30.0)
+            mixer.hop2_gate_logits.fill_(20.0 if relational else -30.0)
+        return mixer
+
+    def test_direct_associative_key_value_recall(self):
+        mixer = self._deterministic_memory_mixer(relational=False)
+        stored = torch.tensor(
+            [[
+                [1.0, 0, 0, 0, 1.0, 0, 0, 0],
+                [0, 1.0, 0, 0, 0, 1.0, 0, 0],
+            ]]
+        )
+        _, state, _ = mixer(stored)
+        query = torch.tensor([[[1.0, 0, 0, 0, 0, 0, 0, 0]]])
+        recalled, _, _ = mixer(query, previous_synapses=state, update_state=False)
+
+        self.assertAlmostEqual(float(recalled[0, 0, 4]), 1.0, places=4)
+        self.assertAlmostEqual(float(recalled[0, 0, 5]), 0.0, places=4)
+
+    def test_bounded_second_hop_follows_retrieved_relation(self):
+        mixer = self._deterministic_memory_mixer(relational=True)
+        stored = torch.tensor(
+            [[
+                [1.0, 0, 0, 0, 1.0, 0, 0, 0],
+                [0, 1.0, 0, 0, 0, 1.0, 0, 0],
+            ]]
+        )
+        _, state, _ = mixer(stored)
+        query = torch.tensor([[[1.0, 0, 0, 0, 0, 0, 0, 0]]])
+        recalled, _, _ = mixer(query, previous_synapses=state, update_state=False)
+
+        self.assertGreater(float(recalled[0, 0, 5]), 0.6)
+        self.assertGreater(float(recalled[0, 0, 4]), 1.0)
+
     def test_rejects_noncausal_or_invalid_timescales(self):
         with self.assertRaises(ValueError):
             WSUASequenceMixer(
