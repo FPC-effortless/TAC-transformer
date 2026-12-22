@@ -25,7 +25,7 @@ S ∈ R[batch, heads, timescales, head_dim, head_dim].
 For each token, the mixer reads the previous state first. It performs one direct read and one bounded relational re-read:
 
 - r1 = q S
-- q2 = normalize(q + γ r1)
+- q2 = normalize(q + γ W_r r1)
 - r2 = q2 S
 - r = r1 + g2 r2
 
@@ -50,8 +50,10 @@ For d_model=128, n_heads=4, four timescales and FP32 state, the extra carried te
 2. Full-sequence and split-stream execution must agree when the returned synaptic state is restored.
 3. Erase, write and retention parameters must all receive gradients.
 4. Disabling state updates must preserve carried synapses exactly.
-5. The host Transformer must instantiate the operator, return its state and backpropagate through its learned projections.
-6. The host model's prefix logits must remain causal.
+5. A fixed-weight key/value tape must support direct associative recall.
+6. A fixed-weight two-edge tape must show that the second bounded hop retrieves the linked value.
+7. The host Transformer must instantiate the operator, return its state and backpropagate through its learned projections.
+8. The host model's prefix logits must remain causal.
 
 ## What is not yet tested
 
