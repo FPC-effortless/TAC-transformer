@@ -46,6 +46,7 @@ class WSUASequenceMixer(nn.Module):
         self.query_write_proj = nn.Linear(self.d_model, self.d_model, bias=False)
         self.value_proj = nn.Linear(self.d_model, self.d_model, bias=False)
         self.erase_proj = nn.Linear(self.d_model, self.d_model, bias=False)
+        self.relation_proj = nn.Linear(self.head_dim, self.head_dim, bias=False)
         self.gate_proj = nn.Linear(
             self.d_model,
             self.n_heads * self.n_timescales * 2,
@@ -188,8 +189,9 @@ class WSUASequenceMixer(nn.Module):
 
             # One explicitly bounded relational hop. There is no loop over
             # hops and no graph traversal.
+            relational_key = self.relation_proj(first_read)
             second_query = F.normalize(
-                query + hop_gamma[None, :, None] * first_read,
+                query + hop_gamma[None, :, None] * relational_key,
                 dim=-1,
                 eps=1e-6,
             )
